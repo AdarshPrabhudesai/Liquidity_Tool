@@ -1,0 +1,7 @@
+# 50 largest US companies by market cap, americancompanies.com ranking as of 2026-11-28
+# (US-domiciled; foreign ADRs such as TSM excluded). Edit freely - one or more tickers per line.
+NVDA AAPL GOOGL MSFT AMZN AVGO SPCX META TSLA LLY
+MU JPM WMT AMD V XOM JNJ MA INTC ABBV
+CSCO BAC AMAT COST CAT CVX UNH LRCX GE KO
+PG MS HD ORCL MRK GS PM PLTR NFLX RTX
+DELL KLAC GEV PANW WFC TXN LIN AXP ANET SNDK

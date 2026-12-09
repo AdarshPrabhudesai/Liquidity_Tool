@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+data_cache/
+# WRDS-derived data: licensed for academic use, never commit
+data/
+*.parquet
+errors.log
+.DS_Store
+
+# local tool output
+Claude outputs/
+.vscode/

@@ -1,0 +1,26 @@
+# Render Blueprint: New -> Blueprint -> pick this repo. Secrets are entered in the dashboard, never here.
+services:
+  - type: web
+    name: liquidity-tool
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+      - key: APP_PASSWORD
+        sync: false
+      - key: ALPACA_API_KEY_ID
+        sync: false
+      - key: ALPACA_API_SECRET_KEY
+        sync: false
+      - key: ALPACA_FEED
+        value: sip
+      - key: FINRA_CLIENT_ID
+        sync: false
+      - key: FINRA_CLIENT_SECRET
+        sync: false
+      - key: SEC_USER_AGENT
+        sync: false

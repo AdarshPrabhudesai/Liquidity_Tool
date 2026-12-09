@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Liquidity Tool · Execution desk</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/styles.css">
+<script src="/static/vendor/chart.umd.min.js"></script>
+</head>
+<body>
+<header class="appbar">
+  <div class="brand"><span class="brand-mark" aria-hidden="true"></span>Liquidity Tool</div>
+  <nav class="views" id="tabs" aria-label="Tool">
+    <button type="button" data-v="single" class="on">Single order</button>
+    <button type="button" data-v="portfolio">Portfolio liquidation</button>
+  </nav>
+  <div class="appbar-status" id="dataStatus"></div>
+</header>
+
+<!-- ============================ SINGLE ORDER ============================ -->
+<main class="workspace" id="singleView">
+  <aside class="ticket">
+    <form id="orderForm" autocomplete="off">
+      <fieldset>
+        <legend>Order</legend>
+        <label class="field">Ticker
+          <input id="ticker" type="text" value="AAPL" required spellcheck="false">
+        </label>
+        <div class="side-toggle" role="radiogroup" aria-label="Side">
+          <input type="radio" name="side" id="sideBuy" value="buy" checked><label for="sideBuy" class="buy">Buy</label>
+          <input type="radio" name="side" id="sideSell" value="sell"><label for="sideSell" class="sell">Sell</label>
+        </div>
+        <label class="field">Quantity (shares)
+          <input id="quantity" type="text" inputmode="numeric" value="2,000,000" required>
+        </label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Execution</legend>
+        <label class="field">Max participation
+          <span class="range-row"><input id="pov" type="range" min="1" max="40" step="1" value="10"><output id="povOut">10%</output></span>
+        </label>
+        <span class="field-label">Urgency</span>
+        <div class="seg" id="urgency">
+          <button type="button" data-v="low">Low</button>
+          <button type="button" data-v="medium" class="on">Medium</button>
+          <button type="button" data-v="high">High</button>
+        </div>
+        <label class="field">Horizon in trading days
+          <input id="horizon" type="number" step="0.1" min="0.1" max="60" placeholder="Auto from participation">
+        </label>
+      </fieldset>
+
+      <details class="fold" id="eventBox">
+        <summary>News event during the order</summary>
+        <label class="field">Event type
+          <select id="evType">
+            <option value="">None</option><option value="earnings">Earnings</option><option value="m&amp;a">M&amp;A</option>
+            <option value="analyst">Analyst rating</option><option value="legal/regulatory">Legal or regulatory</option>
+            <option value="management">Management change</option><option value="product">Product</option><option value="other">Other</option>
+          </select></label>
+        <div class="radio-row">
+          <label><input type="radio" name="evWhen" value="during" checked> Expected during the order</label>
+          <label><input type="radio" name="evWhen" value="out"> Already out before the open</label>
+        </div>
+        <div class="grid2" id="evTiming">
+          <label class="field">Day<input id="evDay" type="number" min="1" max="60" value="1"></label>
+          <label class="field">Time (ET)<input id="evTime" type="time" value="14:00" step="60"></label>
+        </div>
+        <label class="field">Reaction profile
+          <select id="evProfile"><option value="auto">From the event study if run</option><option value="default">Built-in default</option></select></label>
+        <p class="note">The order starts at the 09:30 open of day 1. News after the close counts from the next open.</p>
+      </details>
+
+      <details class="fold">
+        <summary>Data and overrides</summary>
+        <label class="check"><input type="checkbox" id="useReal" checked> Use Alpaca and FINRA data</label>
+        <label class="check"><input type="checkbox" id="useWrds" checked> Use WRDS TAQ calibration when extracted</label>
+        <p class="note">Leave a field blank to use market data.</p>
+        <div class="grid2">
+          <label class="field">Price ($)<input id="oPrice" type="number" step="any" min="0"></label>
+          <label class="field">ADV (shares)<input id="oAdv" type="text" inputmode="numeric"></label>
+          <label class="field">Daily vol (%)<input id="oVol" type="number" step="any" min="0"></label>
+          <label class="field">Spread (bps)<input id="oSpread" type="number" step="any" min="0"></label>
+        </div>
+      </details>
+
+      <button type="submit" id="runBtn" class="primary">Estimate cost</button>
+      <div id="err" class="err" hidden></div>
+    </form>
+  </aside>
+
+  <section class="stage">
+    <div id="empty" class="blank">
+      <div class="blank-ticker">AAPL</div>
+      <p>Enter a ticker and size, then estimate. You'll get the expected cost of each execution algorithm, how long the order takes, how the stock trades, and what the news is doing to it.</p>
+    </div>
+    <div id="loading" class="blank" hidden>
+      <div class="spinner" aria-hidden="true"></div>
+      <p>Loading market data and simulating each algorithm.</p>
+    </div>
+
+    <div id="out" hidden>
+      <!-- stock header band -->
+      <div class="stockband">
+        <div class="stock-id">
+          <div class="sym" id="symName"></div>
+          <div class="sym-meta" id="symMeta"></div>
+        </div>
+        <dl class="mkt-strip" id="mktStrip"></dl>
+      </div>
+      <div class="verdict" id="verdict"></div>
+
+      <nav class="pages" id="pageTabs" aria-label="Sections">
+        <button type="button" data-page="summary" class="on">Summary</button>
+        <button type="button" data-page="algos">Algorithms</button>
+        <button type="button" data-page="liquidity">Liquidity</button>
+        <button type="button" data-page="news">News <span class="badge" id="newsBadge" hidden></span></button>
+        <button type="button" data-page="data">Data</button>
+      </nav>
+
+      <!-- ======================= SUMMARY ======================= -->
+      <div class="page" id="page-summary">
+        <div class="kpis" id="kpis"></div>
+
+        <div class="panel event-panel" id="eventCard" hidden>
+          <div class="panel-h"><h3>Event impact: <span id="evTitle"></span></h3><span class="sub" id="evSub"></span></div>
+          <ul id="evAdvice" class="advice"></ul>
+          <div class="cols-2">
+            <div><h4>Schedules around the news</h4><div class="chart"><canvas id="evTrajChart"></canvas></div></div>
+            <div><h4>With and without the event</h4><div class="scroll-x"><table id="evTable"></table></div></div>
+          </div>
+        </div>
+
+        <div class="cols-rec">
+          <div class="panel rec" id="rec"></div>
+          <div class="panel">
+            <div class="panel-h"><h3>Latest news</h3><button type="button" class="linkish" data-goto="news">Open news</button></div>
+            <div id="sumNews" class="mini-feed"><p class="muted">Loading news.</p></div>
+          </div>
+        </div>
+
+        <div class="cols-2">
+          <div class="panel">
+            <div class="panel-h"><h3>Cost against risk</h3><span class="sub">Each algorithm on the Almgren–Chriss frontier</span></div>
+            <div class="chart"><canvas id="frontierChart"></canvas></div>
+          </div>
+          <div class="panel">
+            <div class="panel-h"><h3>How the order gets filled</h3><span class="sub">Share of the order still to trade</span></div>
+            <div class="chart"><canvas id="trajChart"></canvas></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ======================= ALGORITHMS ======================= -->
+      <div class="page" id="page-algos" hidden>
+        <div class="panel">
+          <div class="panel-h"><h3>Algorithm comparison</h3><span class="sub" id="mcSub"></span></div>
+          <div class="scroll-x"><table id="algoTable"></table></div>
+        </div>
+        <div class="cols-2">
+          <div class="panel">
+            <div class="panel-h"><h3>Expected cost and risk</h3><span class="sub">Bars: expected cost. Diamonds: 1σ risk</span></div>
+            <div class="chart"><canvas id="costChart"></canvas></div>
+          </div>
+          <div class="panel">
+            <div class="panel-h"><h3>Where the cost comes from</h3><span class="sub">Spread, temporary and permanent impact</span></div>
+            <div class="chart"><canvas id="breakChart"></canvas></div>
+          </div>
+        </div>
+        <div class="panel" id="replayCard" hidden>
+          <div class="panel-h"><h3>Replay on real trading days</h3><span class="sub" id="replaySub"></span></div>
+          <p class="note">Each algorithm runs on actual past sessions, starting at the open. Impact cost is what your trading costs. Realized cost also includes the market's own move, which dominates long orders.</p>
+          <div class="scroll-x"><table id="replayTable"></table></div>
+          <div class="chart"><canvas id="replayChart"></canvas></div>
+        </div>
+        <div class="cols-2">
+          <div class="panel">
+            <div class="panel-h"><h3>Almgren–Chriss estimate</h3><span class="sub">Closed form at your urgency</span></div>
+            <div id="acBox" class="ac-box"></div>
+          </div>
+          <div class="panel">
+            <div class="panel-h"><h3>Days to complete</h3><span class="sub">At a constant participation rate</span></div>
+            <table id="daysTable" class="compact"></table>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-h"><h3>How each algorithm works</h3></div>
+          <div class="algo-cards" id="algoCards"></div>
+        </div>
+      </div>
+
+      <!-- ======================= LIQUIDITY ======================= -->
+      <div class="page" id="page-liquidity" hidden>
+        <div class="cols-2">
+          <div class="panel">
+            <div class="panel-h"><h3>Volume through the day</h3><span class="sub">Share of daily volume per half hour</span></div>
+            <div class="chart"><canvas id="profileChart"></canvas></div>
+          </div>
+          <div class="panel">
+            <div class="panel-h"><h3>Spread through the day</h3><span class="sub">Quoted spread per half hour, bps</span></div>
+            <div class="chart"><canvas id="spreadChart"></canvas></div>
+          </div>
+        </div>
+
+        <div class="panel" id="litDarkCard" hidden>
+          <div class="panel-h"><h3>Lit and dark volume</h3><span class="sub" id="litDarkSub"></span></div>
+          <div class="kpis kpis-sm" id="litDarkKpis"></div>
+          <div class="chart tall"><canvas id="litDarkChart"></canvas></div>
+          <p class="note">Off-exchange is every trade reported to FINRA rather than an exchange (Reg SHO daily files): dark pools plus wholesalers. Dark pools (ATS) are published weekly with a 2–4 week lag. Lit is total volume minus off-exchange.</p>
+        </div>
+
+        <div class="panel" id="weeklyCard" hidden>
+          <div class="panel-h"><h3>Weekly view on one scale</h3>
+            <div class="seg seg-sm" id="weeklyMode"><button type="button" data-v="shares" class="on">Shares</button><button type="button" data-v="pct">% of volume</button></div>
+          </div>
+          <h4>Where the stock traded each week</h4>
+          <div class="chart tall"><canvas id="weeklyCompChart"></canvas></div>
+          <h4>Top ten off-exchange venues, week by week</h4>
+          <div class="chart tall"><canvas id="weeklyVenueChart"></canvas></div>
+          <h4>Weekly table</h4>
+          <div class="scroll-x"><table id="weeklyTable"></table></div>
+          <p class="note">Other off-exchange is FINRA's daily off-exchange total minus what its weekly data assigns to dark pools and wholesalers. Pending means FINRA hasn't published that week's breakdown yet.</p>
+        </div>
+
+        <div class="panel" id="venuesCard" hidden>
+          <div class="panel-h"><h3>Top ten off-exchange venues</h3><span class="sub" id="venuesSub"></span></div>
+          <div class="cols-venues">
+            <div class="chart tall"><canvas id="venuesChart"></canvas></div>
+            <div class="scroll-x"><table id="venuesTable"></table></div>
+          </div>
+        </div>
+
+        <div class="panel" id="wrdsCard" hidden>
+          <div class="panel-h"><h3>Market microstructure from WRDS TAQ</h3><span class="sub" id="wrdsSub"></span></div>
+          <div class="kpis kpis-sm" id="wrdsKpis"></div>
+          <div class="cols-2">
+            <div><h4>Spread and price impact through the day</h4><div class="chart"><canvas id="wrdsSpreadChart"></canvas></div></div>
+            <div><h4>Displayed size at the best price</h4><div class="chart"><canvas id="wrdsDepthChart"></canvas></div></div>
+          </div>
+          <h4>Impact parameters the model uses</h4>
+          <div class="scroll-x"><table id="wrdsParams"></table></div>
+          <h4>Volume by venue</h4>
+          <div class="chart"><canvas id="wrdsVenueChart"></canvas></div>
+          <p class="note">Effective spread is what trades paid against the midpoint. Price impact is how far the midpoint moved in the trade's direction over five minutes; realized spread is the difference. Square-root Y fits move = Y·σ·√(net flow / ADV); the model scales impact by Y within 0.25–4×. Method: Holden and Jacobsen (2014). WRDS data is for academic use and stays on this computer.</p>
+        </div>
+      </div>
+
+      <!-- ======================= NEWS ======================= -->
+      <div class="page" id="page-news" hidden>
+        <div class="panel" id="newsCard" hidden>
+          <div class="panel-h"><h3>Volume and price around the news</h3><span class="sub" id="newsSub"></span></div>
+          <div id="newsStatus" class="status-line"></div>
+          <div class="chart"><canvas id="newsDailyChart"></canvas></div>
+        </div>
+
+        <div class="news-split">
+          <div class="panel feed-panel">
+            <div class="panel-h"><h3>News feed</h3>
+              <div class="seg seg-sm" id="newsSort"><button type="button" data-v="date" class="on">Latest</button><button type="button" data-v="z">Biggest surprise</button></div>
+            </div>
+            <div id="newsFeed" class="feed" role="list"></div>
+          </div>
+          <div class="panel detail-panel" id="newsDetail">
+            <div id="newsDetailEmpty" class="muted detail-empty">Pick a story to see how volume and price reacted minute by minute.</div>
+            <div id="newsDetailBody" hidden>
+              <h3 id="newsDetailTitle"></h3>
+              <div class="surprise-grid" id="newsDetailStats"></div>
+              <div class="chart"><canvas id="newsPathChart"></canvas></div>
+              <div id="newsItems" class="news-items"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel" id="esCard" hidden>
+          <div class="panel-h"><h3>Event study</h3><span class="sub" id="esSub"></span></div>
+          <p class="note">Averages the reaction to each kind of news across several stocks, each measured against its own normal. One ticker gives a few events; five to ten peers give a usable average.</p>
+          <form id="esForm" class="es-form" autocomplete="off">
+            <label class="field">Tickers to pool<input id="esTickers" type="text" placeholder="AAPL MSFT NVDA GOOGL AMZN" spellcheck="false"></label>
+            <button type="submit" class="secondary" id="esRun">Run event study</button>
+          </form>
+          <div id="esStatus" class="status-line"></div>
+          <div id="esOut" hidden>
+            <div class="scroll-x"><table id="esTable"></table></div>
+            <div class="cols-2">
+              <div><h4>Volume against normal after the news</h4><div class="chart"><canvas id="esVolChart"></canvas></div></div>
+              <div><div class="h4-row"><h4>Cumulative abnormal return</h4>
+                <span class="seg seg-sm" id="esCarMode"><button type="button" data-v="abs" class="on">Size</button><button type="button" data-v="signed">Direction of first 30 min</button></span></div>
+                <div class="chart"><canvas id="esCarChart"></canvas></div></div>
+            </div>
+            <h4>Biggest events in the sample</h4>
+            <div class="scroll-x"><table id="esExamples"></table></div>
+            <p class="note">Half-life is the minutes until excess volume falls to half its peak. Continuation is the end-of-day move divided by the first 30 minutes, in the direction of the first reaction: above 1 the move keeps going, 0 to 1 it partly reverses, below 0 it fully reverses. Types with fewer than five events are marked thin.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- ======================= DATA ======================= -->
+      <div class="page" id="page-data" hidden>
+        <div class="panel" id="sourcesCard">
+          <div class="panel-h"><h3>Data sources</h3><span class="sub">Measured or assumed</span></div>
+          <div id="sourcesBox" class="sources"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-h"><h3>Method</h3></div>
+          <div class="method-text">
+            <p>Impact follows Almgren and Chriss (2000): a half-spread cost, temporary impact η proportional to participation, and permanent impact γ proportional to size over ADV. Generic values come from Almgren et al. (2005): temporary ≈ 0.142·σ·POV<sup>0.6</sup>, permanent ≈ 0.314·σ·X/ADV. With WRDS extracts, spread and impact are scaled from that stock's own trades.</p>
+            <p>Each algorithm runs over 2,000 simulated days with random prices and volume, calibrated to the stock's volume curve, spreads, volume swings and dark-pool share. With Alpaca data, each is also replayed over real past sessions. Algorithms are ranked by expected cost plus λ times variance, the same objective that defines the Almgren–Chriss schedule.</p>
+            <p>These are pre-trade model estimates, not investment advice. Real costs depend on routing, venue mix, news and market conditions.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- ============================ PORTFOLIO ============================ -->
+<main class="workspace" id="portView" hidden>
+  <aside class="ticket">
+    <form id="portForm" autocomplete="off">
+      <fieldset>
+        <legend>Positions</legend>
+        <label class="field">One per line: ticker and shares or $. Negative means short.
+          <textarea id="portText" rows="12" spellcheck="false" placeholder="AAPL 250000&#10;MSFT 120,000&#10;NVDA $40m&#10;TSLA -50000&#10;IWM -$25m"></textarea>
+        </label>
+        <label class="file-btn">Upload a CSV<input type="file" id="portFile" accept=".csv,.txt,text/csv"></label>
+      </fieldset>
+      <fieldset>
+        <legend>Execution</legend>
+        <label class="field">Max participation
+          <span class="range-row"><input id="portPov" type="range" min="1" max="40" step="1" value="10"><output id="portPovOut">10%</output></span>
+        </label>
+        <span class="field-label">Urgency</span>
+        <div class="seg" id="portUrgency">
+          <button type="button" data-v="low">Low</button><button type="button" data-v="medium" class="on">Medium</button><button type="button" data-v="high">High</button>
+        </div>
+        <label class="field">Fixed horizon in trading days
+          <input id="portHorizon" type="number" step="0.5" min="0.5" max="120" placeholder="Auto from participation">
+        </label>
+      </fieldset>
+      <button type="submit" id="portRun" class="primary">Estimate liquidation</button>
+      <div id="portErr" class="err" hidden></div>
+      <p class="note">The capped schedule trades each name at the cap until done. Portfolio Almgren–Chriss optimises all names together under the same cap, using correlations to sell undiversified risk first and keep hedges in place.</p>
+    </form>
+  </aside>
+  <section class="stage">
+    <div id="portEmpty" class="blank"><div class="blank-ticker">BOOK</div><p>Paste positions to see how long the book takes to unwind, what it costs, and how much risk you carry while it does.</p></div>
+    <div id="portLoading" class="blank" hidden><div class="spinner" aria-hidden="true"></div><p>Loading market data for each name.</p></div>
+    <div id="portOut" hidden>
+      <div class="kpis" id="portKpis"></div>
+      <div id="portWarn" class="status-line"></div>
+      <div class="cols-2">
+        <div class="panel"><div class="panel-h"><h3>Liquidation timeline</h3><span class="sub">Share of gross value still held</span></div><div class="chart"><canvas id="portTimeline"></canvas></div></div>
+        <div class="panel"><div class="panel-h"><h3>Liquidity buckets</h3><span class="sub">Value by days to liquidate at the cap</span></div><div class="chart"><canvas id="portBuckets"></canvas></div></div>
+      </div>
+      <div class="panel">
+        <div class="panel-h"><h3>Two schedules compared</h3><span class="sub">Risk is 1σ of P&amp;L on positions still held, using correlations</span></div>
+        <div class="scroll-x"><table id="portCompare"></table></div>
+      </div>
+      <div class="panel">
+        <div class="panel-h"><h3>By position</h3><span class="sub">Click a column to sort</span></div>
+        <div class="scroll-x"><table id="portTable"></table></div>
+      </div>
+      <p class="note">Model estimates for pre-trade analysis, not investment advice. Costs exclude commissions and fees. ADV is a 20-day average; volume on any given day can differ a lot.</p>
+    </div>
+  </section>
+</main>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
