@@ -3,21 +3,26 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Liquidity Tool · Execution desk</title>
+<title>Liquidity Tool · TCA terminal</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/styles.css">
 <script src="/static/vendor/chart.umd.min.js"></script>
 </head>
 <body>
 <header class="appbar">
-  <div class="brand"><span class="brand-mark" aria-hidden="true"></span>Liquidity Tool</div>
+  <div class="brand">LIQUIDITY <span>TCA</span></div>
+  <form class="cmd" id="cmdForm" autocomplete="off" role="search">
+    <span class="cmd-prompt" aria-hidden="true">&gt;</span>
+    <input id="cmd" type="text" spellcheck="false" aria-label="Command: ticker, size and side, e.g. AAPL 2M BUY" placeholder="AAPL 2M BUY">
+    <button type="submit" class="go">GO</button>
+  </form>
   <nav class="views" id="tabs" aria-label="Tool">
-    <button type="button" data-v="single" class="on">Single order</button>
-    <button type="button" data-v="portfolio">Portfolio liquidation</button>
+    <button type="button" data-v="single" class="on"><span class="fk">F1</span>Single order</button>
+    <button type="button" data-v="portfolio"><span class="fk">F2</span>Portfolio liquidation</button>
   </nav>
-  <div class="appbar-status" id="dataStatus"></div>
+  <div class="clock" id="clock" aria-label="New York time"></div>
 </header>
 
 <!-- ============================ SINGLE ORDER ============================ -->
@@ -96,7 +101,8 @@
   <section class="stage">
     <div id="empty" class="blank">
       <div class="blank-ticker">AAPL</div>
-      <p>Enter a ticker and size, then estimate. You'll get the expected cost of each execution algorithm, how long the order takes, how the stock trades, and what the news is doing to it.</p>
+      <p>Type a ticker, size and side in the command line at the top, for example <b class="kbd">AAPL 2M BUY</b>, and press Enter. Or fill in the order ticket on the left. You'll get the expected cost of each execution algorithm, how long the order takes, how the stock trades, and what the news is doing to it.</p>
+      <p class="keys">Keys: <b class="kbd">/</b> command line · <b class="kbd">1</b>–<b class="kbd">4</b> pages · <b class="kbd">F1</b> single order · <b class="kbd">F2</b> portfolio</p>
     </div>
     <div id="loading" class="blank" hidden>
       <div class="spinner" aria-hidden="true"></div>
@@ -115,11 +121,10 @@
       <div class="verdict" id="verdict"></div>
 
       <nav class="pages" id="pageTabs" aria-label="Sections">
-        <button type="button" data-page="summary" class="on">Summary</button>
-        <button type="button" data-page="algos">Algorithms</button>
-        <button type="button" data-page="liquidity">Liquidity</button>
-        <button type="button" data-page="news">News <span class="badge" id="newsBadge" hidden></span></button>
-        <button type="button" data-page="data">Data</button>
+        <button type="button" data-page="summary" class="on"><span class="fk">1)</span>Summary</button>
+        <button type="button" data-page="algos"><span class="fk">2)</span>Algorithms</button>
+        <button type="button" data-page="liquidity"><span class="fk">3)</span>Liquidity</button>
+        <button type="button" data-page="news"><span class="fk">4)</span>News<span class="badge" id="newsBadge" hidden></span></button>
       </nav>
 
       <!-- ======================= SUMMARY ======================= -->
@@ -190,6 +195,14 @@
         <div class="panel">
           <div class="panel-h"><h3>How each algorithm works</h3></div>
           <div class="algo-cards" id="algoCards"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-h"><h3>Method</h3></div>
+          <div class="method-text">
+            <p>Impact follows Almgren and Chriss (2000): a half-spread cost, temporary impact η proportional to participation, and permanent impact γ proportional to size over ADV. Generic values come from Almgren et al. (2005): temporary ≈ 0.142·σ·POV<sup>0.6</sup>, permanent ≈ 0.314·σ·X/ADV. For stocks with WRDS TAQ data, spread and impact are scaled from that stock's own trades.</p>
+            <p>Each algorithm runs over 2,000 simulated days with random prices and volume, calibrated to the stock's volume curve, spreads, volume swings and dark-pool share, and is replayed over real past sessions. Algorithms are ranked by expected cost plus λ times variance, the same objective that defines the Almgren–Chriss schedule.</p>
+            <p>These are pre-trade model estimates, not investment advice. Real costs depend on routing, venue mix, news and market conditions.</p>
+          </div>
         </div>
       </div>
 
@@ -298,21 +311,6 @@
         </div>
       </div>
 
-      <!-- ======================= DATA ======================= -->
-      <div class="page" id="page-data" hidden>
-        <div class="panel" id="sourcesCard">
-          <div class="panel-h"><h3>Data sources</h3><span class="sub">Measured or assumed</span></div>
-          <div id="sourcesBox" class="sources"></div>
-        </div>
-        <div class="panel">
-          <div class="panel-h"><h3>Method</h3></div>
-          <div class="method-text">
-            <p>Impact follows Almgren and Chriss (2000): a half-spread cost, temporary impact η proportional to participation, and permanent impact γ proportional to size over ADV. Generic values come from Almgren et al. (2005): temporary ≈ 0.142·σ·POV<sup>0.6</sup>, permanent ≈ 0.314·σ·X/ADV. With WRDS extracts, spread and impact are scaled from that stock's own trades.</p>
-            <p>Each algorithm runs over 2,000 simulated days with random prices and volume, calibrated to the stock's volume curve, spreads, volume swings and dark-pool share. With Alpaca data, each is also replayed over real past sessions. Algorithms are ranked by expected cost plus λ times variance, the same objective that defines the Almgren–Chriss schedule.</p>
-            <p>These are pre-trade model estimates, not investment advice. Real costs depend on routing, venue mix, news and market conditions.</p>
-          </div>
-        </div>
-      </div>
     </div>
   </section>
 </main>

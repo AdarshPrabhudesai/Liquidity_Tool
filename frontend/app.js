@@ -1,17 +1,20 @@
 const COLORS = {
-  TWAP: "#8FA3BF",
-  VWAP: "#3CC8B4",
-  POV: "#B392F0",
-  LIQUIDITY_SEEKING: "#FF9152",
-  AC_OPTIMAL: "#F2C14E",
+  TWAP: "#9E9E9E",
+  VWAP: "#FFA028",
+  POV: "#4FC3F7",
+  LIQUIDITY_SEEKING: "#E06CF0",
+  AC_OPTIMAL: "#FFFFFF",
 };
-const INK = { grid: "#1F2A38", tick: "#8592A6", text: "#C9D2DE", rule: "#243041" };
+const INK = { grid: "#1E1E1E", tick: "#8C8C8C", text: "#D6D6D6", rule: "#333333" };
 if (window.Chart) {
-  Chart.defaults.font.family = '"Archivo", "Helvetica Neue", Arial, sans-serif';
+  Chart.defaults.font.family = '"IBM Plex Mono", Menlo, Consolas, monospace';
   Chart.defaults.font.size = 11;
   Chart.defaults.color = INK.tick;
   Chart.defaults.borderColor = INK.grid;
-  Chart.defaults.plugins.tooltip.backgroundColor = "#0B1017";
+  Chart.defaults.plugins.tooltip.backgroundColor = "#000000";
+  Chart.defaults.plugins.tooltip.cornerRadius = 0;
+  Chart.defaults.plugins.tooltip.titleColor = "#FFA028";
+  Chart.defaults.plugins.legend.labels.boxHeight = 8;
   Chart.defaults.plugins.tooltip.borderColor = INK.rule;
   Chart.defaults.plugins.tooltip.borderWidth = 1;
   Chart.defaults.plugins.tooltip.padding = 10;
@@ -44,18 +47,14 @@ function readEvent() {
 document.querySelectorAll("input[name=evWhen]").forEach((r) =>
   r.addEventListener("change", () => { $("evTiming").style.opacity = document.querySelector("input[name=evWhen]:checked").value === "out" ? 0.4 : 1; }));
 
-// ---------- data status (app bar) ----------
-fetch("/api/status").then((r) => r.json()).then((st) => {
-  const parts = [];
-  parts.push(st.alpaca_configured
-    ? `<span><i class="dot ok"></i>Alpaca ${st.alpaca_feed.toUpperCase()}</span>`
-    : `<span title="Add Alpaca keys to .env for real data"><i class="dot warn"></i>No Alpaca keys, using Yahoo</span>`);
-  parts.push(`<span><i class="dot ${st.finra_credentials ? "ok" : ""}"></i>FINRA ${st.finra_credentials ? "credential" : "public"}</span>`);
-  parts.push(st.wrds_tickers && st.wrds_tickers.length
-    ? `<span title="${st.wrds_tickers.join(", ")}"><i class="dot ok"></i>WRDS ${st.wrds_tickers.length} ticker${st.wrds_tickers.length > 1 ? "s" : ""}</span>`
-    : `<span><i class="dot"></i>WRDS none</span>`);
-  $("dataStatus").innerHTML = parts.join("");
-}).catch(() => {});
+// ---------- app bar clock (New York) ----------
+function tick() {
+  const now = new Date();
+  const t = now.toLocaleTimeString("en-US", { timeZone: "America/New_York", hour12: false });
+  const d = now.toLocaleDateString("en-US", { timeZone: "America/New_York", month: "short", day: "2-digit", year: "numeric" });
+  $("clock").innerHTML = `${d.toUpperCase()} <b>${t}</b> NY`;
+}
+tick(); setInterval(tick, 1000);
 
 // ---------- page tabs ----------
 function showPage(name) {
@@ -64,6 +63,44 @@ function showPage(name) {
   requestAnimationFrame(() => Object.values(charts).forEach((c) => { try { c.resize(); } catch (e) {} }));
 }
 document.querySelectorAll("#pageTabs button").forEach((b) => b.addEventListener("click", () => showPage(b.dataset.page)));
+const PAGE_KEYS = { 1: "summary", 2: "algos", 3: "liquidity", 4: "news" };
+document.addEventListener("keydown", (e) => {
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement && document.activeElement.tagName);
+  if (e.key === "F1" || e.key === "F2") {
+    e.preventDefault();
+    document.querySelector(`#tabs button[data-v="${e.key === "F1" ? "single" : "portfolio"}"]`).click();
+    return;
+  }
+  if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === "/") { e.preventDefault(); $("cmd").focus(); return; }
+  if (PAGE_KEYS[e.key] && !$("out").hidden && !$("singleView").hidden) showPage(PAGE_KEYS[e.key]);
+});
+
+// ---------- command line: "AAPL 2M BUY", "MSFT 500K SELL", "NVDA" ----------
+function parseSize(t) {
+  const m = /^\$?([\d.,]+)([KMB])?$/i.exec(t);
+  if (!m) return null;
+  const v = num(m[1]) * ({ K: 1e3, M: 1e6, B: 1e9 }[(m[2] || "").toUpperCase()] || 1);
+  return isFinite(v) && v > 0 ? Math.round(v) : null;
+}
+$("cmdForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const toks = $("cmd").value.trim().toUpperCase().split(/\s+/).filter(Boolean);
+  if (!toks.length) return;
+  if (toks[0] === "PORT") { document.querySelector('#tabs button[data-v="portfolio"]').click(); $("cmd").value = ""; return; }
+  let ticker = null;
+  for (const t of toks) {
+    if (t === "BUY" || t === "B") $("sideBuy").checked = true;
+    else if (t === "SELL" || t === "S") $("sideSell").checked = true;
+    else if (t === "EQUITY" || t === "US" || t === "GO" || t === "<GO>") continue;
+    else if (parseSize(t)) $("quantity").value = parseSize(t).toLocaleString("en-US");
+    else if (!ticker && /^[A-Z][A-Z.\-]{0,9}$/.test(t)) ticker = t;
+  }
+  if (ticker) $("ticker").value = ticker;
+  document.querySelector('#tabs button[data-v="single"]').click();
+  $("cmd").value = ""; $("cmd").blur();
+  $("orderForm").requestSubmit();
+});
 document.addEventListener("click", (e) => {
   const g = e.target.closest("[data-goto]");
   if (g) { showPage(g.dataset.goto); window.scrollTo({ top: 0, behavior: "smooth" }); }
@@ -144,7 +181,7 @@ function render(d) {
   const flag = (k) => (ov[k] ? '<span class="src" title="Entered manually">manual</span>' : "");
 
   const side = d.inputs.side;
-  $("symName").innerHTML = `${md.ticker}<span class="side-tag ${side}">${side === "buy" ? "Buy" : "Sell"}</span>`;
+  $("symName").innerHTML = `${md.ticker}<span class="sec">US Equity</span><span class="side-tag ${side}">${side === "buy" ? "Buy" : "Sell"}</span>`;
   $("symMeta").innerHTML = `${md.name && md.name !== md.ticker ? `<b>${md.name}</b>, ` : ""}${shares(d.inputs.quantity)} shares, ${money(notional)}` +
     (md.as_of ? `. Data as of ${md.as_of}` : "");
   $("mktStrip").innerHTML = [
@@ -252,8 +289,8 @@ function drawCharts(d) {
       datasets: [
         { label: "Expected cost (bps)", data: ORDER.map((k) => A[k].mean_cost_bps), backgroundColor: ORDER.map((k) => COLORS[k]),
           barPercentage: 0.6, yAxisID: "y", order: 2 },
-        { label: "Risk σ (bps)", type: "line", data: ORDER.map((k) => A[k].std_cost_bps), borderColor: "#E6EBF2",
-          backgroundColor: "#E6EBF2", pointRadius: 5, pointStyle: "rectRot", borderWidth: 1.5, borderDash: [4, 4], yAxisID: "y2", order: 1 },
+        { label: "Risk σ (bps)", type: "line", data: ORDER.map((k) => A[k].std_cost_bps), borderColor: "#F2F2F2",
+          backgroundColor: "#F2F2F2", pointRadius: 5, pointStyle: "rectRot", borderWidth: 1.5, borderDash: [4, 4], yAxisID: "y2", order: 1 },
       ],
     },
     options: baseOpts({
@@ -295,10 +332,10 @@ function drawCharts(d) {
     type: "scatter",
     data: {
       datasets: [
-        { label: "AC frontier", data: fr.map((p) => ({ x: p.std_bps, y: p.cost_bps })), showLine: true, borderColor: "#F2C14E",
-          backgroundColor: "#F2C14E", pointRadius: 2, borderWidth: 2 },
+        { label: "AC frontier", data: fr.map((p) => ({ x: p.std_bps, y: p.cost_bps })), showLine: true, borderColor: "#FFE14D",
+          backgroundColor: "#FFE14D", pointRadius: 2, borderWidth: 1.5, borderDash: [5, 3] },
         ...ORDER.map((k, i) => ({ label: labels[i], data: [{ x: A[k].std_cost_bps, y: A[k].mean_cost_bps }],
-          backgroundColor: COLORS[k], borderColor: "#10161E", pointRadius: 7, pointStyle: "rectRot" })),
+          backgroundColor: COLORS[k], borderColor: "#000000", pointRadius: 7, pointStyle: "rectRot" })),
       ],
     },
     options: baseOpts({
@@ -314,9 +351,9 @@ function drawCharts(d) {
     data: {
       labels,
       datasets: [
-        { label: "Spread / fees", data: ORDER.map((k) => A[k].spread_bps), backgroundColor: "#3A4759" },
-        { label: "Temporary impact", data: ORDER.map((k) => A[k].temp_impact_bps), backgroundColor: "#5B9DFF" },
-        { label: "Permanent impact", data: ORDER.map((k) => A[k].perm_impact_bps), backgroundColor: "#FF6E6E" },
+        { label: "Spread / fees", data: ORDER.map((k) => A[k].spread_bps), backgroundColor: "#3A3A3A" },
+        { label: "Temporary impact", data: ORDER.map((k) => A[k].temp_impact_bps), backgroundColor: "#4FC3F7" },
+        { label: "Permanent impact", data: ORDER.map((k) => A[k].perm_impact_bps), backgroundColor: "#FF4B4B" },
       ],
     },
     options: baseOpts({ scales: { x: { stacked: true, ticks: { color: INK.tick, font: { size: 10 } }, grid: { display: false } },
@@ -364,6 +401,7 @@ function replayTable(R, lam, notional, best) {
 
 // ---------- sources ----------
 function renderSources(d) {
+  if (!$("sourcesBox")) return;
   const S = d.sources || {}, C = d.calibration.source || {}, md = d.market_data;
   const dot = (ok) => `<i class="dot ${ok ? "ok" : "bad"}"></i>`;
   const meas = (txt) => (txt || "").startsWith("measured");
@@ -399,7 +437,7 @@ function drawCalibrationCharts(d) {
     data: {
       labels: BUCKET_LABELS,
       datasets: [
-        { label: measured ? `${d.market_data.ticker} (measured)` : "Default U-curve", data: c.profile.map((x) => x * 100), backgroundColor: "#3CC8B4" },
+        { label: measured ? `${d.market_data.ticker} (measured)` : "Default U-curve", data: c.profile.map((x) => x * 100), backgroundColor: "#FFA028" },
         ...(measured ? [{ label: "Generic U-curve", type: "line", data: c.default_profile.map((x) => x * 100), borderColor: INK.tick,
           borderDash: [4, 4], pointRadius: 0, borderWidth: 1.5 }] : []),
       ],
@@ -411,7 +449,7 @@ function drawCalibrationCharts(d) {
   mk("spreadChart", {
     type: "line",
     data: { labels: BUCKET_LABELS, datasets: [{ label: spMeasured ? "Quoted spread (measured)" : "Spread (flat assumption)",
-      data: c.spread_bps_by_bucket, borderColor: "#F2C14E", backgroundColor: "rgba(242,193,78,.15)", fill: true, pointRadius: 3, tension: 0.25 }] },
+      data: c.spread_bps_by_bucket, borderColor: "#FFE14D", backgroundColor: "rgba(255,225,77,.12)", fill: true, pointRadius: 3, tension: 0.25 }] },
     options: baseOpts({ scales: { x: { ticks: { color: INK.tick, font: { size: 10 } }, grid: { display: false } },
       y: { beginAtZero: true, title: { display: true, text: "bps", color: INK.tick }, ticks: { color: INK.tick }, grid: { color: INK.grid } } } }),
   });
@@ -430,7 +468,7 @@ function drawCalibrationCharts(d) {
 }
 
 // ---------- lit vs dark ----------
-const DARK_COLORS = { lit: "#4A7FD6", dark: "#7C5CC4", pct: "#F2C14E", ats: "#B392F0" };
+const DARK_COLORS = { lit: "#2F6FD6", dark: "#7E57C2", pct: "#FFE14D", ats: "#C792EA" };
 function renderLitDark(d) {
   const L = d.market_data.lit_dark_daily;
   $("litDarkCard").hidden = !(L && L.length);
@@ -499,7 +537,7 @@ function renderVenues(d) {
   if (!V || !V.top || !V.top.length) return;
   const wk = Object.values(V.weeks).flat().sort();
   $("venuesSub").textContent = `by shares · ${V.n_venues} venues reported · weeks ${wk[0]} → ${wk[wk.length - 1]} (FINRA, 2–4 week lag)`;
-  const col = (v) => (v.type.startsWith("ATS") ? "#B392F0" : "#5B9DFF");
+  const col = (v) => (v.type.startsWith("ATS") ? "#C792EA" : "#4FC3F7");
   const short = (n) => (n.length > 28 ? n.slice(0, 26) + "…" : n);
   mk("venuesChart", {
     type: "bar",
@@ -535,7 +573,7 @@ document.querySelectorAll("#weeklyMode button").forEach((b) =>
     if (lastData) renderWeekly(lastData);
   })
 );
-const VENUE_PALETTE = ["#B392F0", "#5B9DFF", "#3CC8B4", "#FF9152", "#F2C14E", "#FF6E6E", "#3CC8B4", "#e879a6", "#a3be8c", "#8fa1b3"];
+const VENUE_PALETTE = ["#C792EA", "#4FC3F7", "#FFA028", "#FF7A45", "#FFE14D", "#FF4B4B", "#FFA028", "#e879a6", "#a3be8c", "#8fa1b3"];
 const wkLabel = (w) => { const d = new Date(w + "T12:00:00"); return d.toLocaleDateString(undefined, { month: "short", day: "numeric" }); };
 
 function renderWeekly(d) {
@@ -556,13 +594,13 @@ function renderWeekly(d) {
     data: {
       labels,
       datasets: [
-        { label: "Lit (exchanges)", data: W.map((r) => val(r.lit, r.week_start)), backgroundColor: "#4A7FD6", stack: "s" },
-        { label: "Dark pools (ATS)", data: W.map((r) => val(r.ats, r.week_start)), backgroundColor: "#B392F0", stack: "s" },
-        { label: "Wholesalers / non-ATS OTC", data: W.map((r) => val(r.otc, r.week_start)), backgroundColor: "#7C5CC4", stack: "s" },
-        { label: "Other off-exchange", data: W.map((r) => val(r.other_offex, r.week_start)), backgroundColor: "#3A4759", stack: "s" },
+        { label: "Lit (exchanges)", data: W.map((r) => val(r.lit, r.week_start)), backgroundColor: "#2F6FD6", stack: "s" },
+        { label: "Dark pools (ATS)", data: W.map((r) => val(r.ats, r.week_start)), backgroundColor: "#C792EA", stack: "s" },
+        { label: "Wholesalers / non-ATS OTC", data: W.map((r) => val(r.otc, r.week_start)), backgroundColor: "#7E57C2", stack: "s" },
+        { label: "Other off-exchange", data: W.map((r) => val(r.other_offex, r.week_start)), backgroundColor: "#3A3A3A", stack: "s" },
         { label: "Off-exchange (breakdown pending)", data: W.map((r, i) => val(pending[i], r.week_start)),
-          backgroundColor: "rgba(133,144,162,.25)", borderColor: INK.tick, borderWidth: 1, borderDash: [3, 3], stack: "s" },
-        ...(pct ? [] : [{ type: "line", label: "Total volume", data: W.map((r) => r.total), borderColor: "#E6EBF2",
+          backgroundColor: "rgba(140,140,140,.22)", borderColor: INK.tick, borderWidth: 1, borderDash: [3, 3], stack: "s" },
+        ...(pct ? [] : [{ type: "line", label: "Total volume", data: W.map((r) => r.total), borderColor: "#F2F2F2",
           pointRadius: 2, borderWidth: 1, borderDash: [4, 4], fill: false }]),
       ],
     },
@@ -592,9 +630,9 @@ function renderWeekly(d) {
       data: W.map((r) => val(pick(v.by_week, r.week_start), r.week_start)),
       backgroundColor: VENUE_PALETTE[j % VENUE_PALETTE.length], stack: "v",
     }));
-    ds.push({ label: "All other venues", data: W.map((r) => val(pick(VW.other, r.week_start), r.week_start)), backgroundColor: "#2A3647", stack: "v" });
+    ds.push({ label: "All other venues", data: W.map((r) => val(pick(VW.other, r.week_start), r.week_start)), backgroundColor: "#2A2A2A", stack: "v" });
     ds.push({ type: "line", label: "Off-exchange total (Reg SHO)", data: W.map((r) => val(r.offex, r.week_start)),
-      borderColor: "#F2C14E", backgroundColor: "#F2C14E", pointRadius: 2, borderWidth: 2, fill: false });
+      borderColor: "#FFE14D", backgroundColor: "#FFE14D", pointRadius: 2, borderWidth: 2, fill: false });
     mk("weeklyVenueChart", {
       type: "bar",
       data: { labels, datasets: ds },
@@ -656,16 +694,16 @@ function renderWrds(d) {
     type: "line",
     data: { labels: BUCKET_LABELS, datasets: [
       { label: "Quoted", data: b.map((x) => x.quoted_spread_bps), borderColor: INK.tick, borderDash: [4, 4], pointRadius: 2, borderWidth: 1.5 },
-      { label: "Effective", data: b.map((x) => x.effective_spread_bps), borderColor: "#F2C14E", backgroundColor: "#F2C14E", pointRadius: 3, borderWidth: 2 },
-      { label: "Price impact 5m", data: b.map((x) => x.price_impact_bps), borderColor: "#FF6E6E", backgroundColor: "#FF6E6E", pointRadius: 2, borderWidth: 2 },
-      { label: "Realized spread 5m", data: b.map((x) => x.realized_spread_bps), borderColor: "#3CC8B4", backgroundColor: "#3CC8B4", pointRadius: 2, borderWidth: 1.5 },
+      { label: "Effective", data: b.map((x) => x.effective_spread_bps), borderColor: "#FFE14D", backgroundColor: "#FFE14D", pointRadius: 3, borderWidth: 2 },
+      { label: "Price impact 5m", data: b.map((x) => x.price_impact_bps), borderColor: "#FF4B4B", backgroundColor: "#FF4B4B", pointRadius: 2, borderWidth: 2 },
+      { label: "Realized spread 5m", data: b.map((x) => x.realized_spread_bps), borderColor: "#FFA028", backgroundColor: "#FFA028", pointRadius: 2, borderWidth: 1.5 },
     ] },
     options: baseOpts({ scales: { x: { ticks: { color: INK.tick, font: { size: 10 } }, grid: { display: false } },
       y: { title: { display: true, text: "bps", color: INK.tick }, ticks: { color: INK.tick }, grid: { color: INK.grid } } } }),
   });
   mk("wrdsDepthChart", {
     type: "bar",
-    data: { labels: BUCKET_LABELS, datasets: [{ label: "Bid + ask size at NBBO ($)", data: b.map((x) => x.depth_usd), backgroundColor: "#5B9DFF" }] },
+    data: { labels: BUCKET_LABELS, datasets: [{ label: "Bid + ask size at NBBO ($)", data: b.map((x) => x.depth_usd), backgroundColor: "#4FC3F7" }] },
     options: baseOpts({ plugins: { legend: { labels: { color: INK.text, boxWidth: 10, font: { size: 11 } } },
         tooltip: { callbacks: { label: (c) => `${money(c.parsed.y)} · ${shares(b[c.dataIndex].depth_shares || 0)} sh` } } },
       scales: { x: { ticks: { color: INK.tick, font: { size: 10 } }, grid: { display: false } },
@@ -687,7 +725,7 @@ function renderWrds(d) {
   mk("wrdsVenueChart", {
     type: "bar",
     data: { labels: V.map((v) => v.venue), datasets: [{ label: "Share of volume", data: V.map((v) => v.share * 100),
-      backgroundColor: V.map((v) => (v.ex === "D" ? "#7C5CC4" : "#4A7FD6")) }] },
+      backgroundColor: V.map((v) => (v.ex === "D" ? "#7E57C2" : "#2F6FD6")) }] },
     options: baseOpts({ indexAxis: "y", plugins: { legend: { display: false },
         tooltip: { callbacks: { label: (c) => `${fmt(c.parsed.x, 1)}% · ${shares(V[c.dataIndex].volume)} sh · avg ${fmt(V[c.dataIndex].avg_trade_size || 0, 0)} sh/trade` } } },
       scales: { x: { ticks: { color: INK.tick, callback: (v) => v + "%" }, grid: { color: INK.grid } },
@@ -703,8 +741,8 @@ document.querySelectorAll("#newsSort button").forEach((b) =>
     b.classList.add("on"); newsSort = b.dataset.v; if (newsData) renderNewsFeed();
   })
 );
-const TYPE_COLORS = { earnings: "#F2C14E", analyst: "#5B9DFF", "m&a": "#C39BFF", "legal/regulatory": "#FF6E6E",
-  management: "#3CC8B4", filing: "#8592A6", product: "#8FD694", other: "#5E6B7E" };
+const TYPE_COLORS = { earnings: "#FFE14D", analyst: "#4FC3F7", "m&a": "#C792EA", "legal/regulatory": "#FF4B4B",
+  management: "#FFA028", filing: "#8C8C8C", product: "#3BD16F", other: "#5A5A5A" };
 const TYPE_NAMES = { earnings: "Earnings", analyst: "Analyst", "m&a": "M&A", "legal/regulatory": "Legal", management: "Management",
   filing: "Filing", product: "Product", other: "Other", all: "All" };
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -750,12 +788,12 @@ function renderNews() {
       labels: D.map((x) => shortDate(x.date)),
       datasets: [
         { label: "Volume", data: D.map((x) => x.volume), yAxisID: "y", order: 3,
-          backgroundColor: D.map((x) => (x.events.length ? TYPE_COLORS[N.events[x.events[0]].type] || "#F2C14E" : "#2A3647")) },
+          backgroundColor: D.map((x) => (x.events.length ? TYPE_COLORS[N.events[x.events[0]].type] || "#FFE14D" : "#2A2A2A")) },
         { type: "line", label: "Normal (20-day ADV)", data: D.map((x) => x.expected), yAxisID: "y", borderColor: INK.tick,
           borderDash: [4, 4], pointRadius: 0, borderWidth: 1.5, order: 2 },
         { type: "line", label: "Abnormal return, bps", data: D.map((x) => x.abnormal_return_bps), yAxisID: "y2", order: 1,
           showLine: false, pointRadius: D.map((x) => (x.events.length ? 5 : 2.5)),
-          pointBackgroundColor: D.map((x) => (x.abnormal_return_bps >= 0 ? "#3CC8B4" : "#FF9152")), backgroundColor: "#3CC8B4", borderColor: "transparent" },
+          pointBackgroundColor: D.map((x) => (x.abnormal_return_bps >= 0 ? "#3BD16F" : "#FF4B4B")), backgroundColor: "#3BD16F", borderColor: "transparent" },
       ],
     },
     options: baseOpts({
@@ -843,9 +881,9 @@ function selectNews(i) {
     type: "bar",
     data: { labels: lab, datasets: [
       { label: "Volume against normal", data: P.volume_vs_normal, yAxisID: "y",
-        backgroundColor: P.minutes.map((m) => (m >= P.event_minute ? "#5B9DFF" : "rgba(91,157,255,.28)")), order: 2 },
+        backgroundColor: P.minutes.map((m) => (m >= P.event_minute ? "#4FC3F7" : "rgba(91,157,255,.28)")), order: 2 },
       { type: "line", label: "Market-adjusted move, bps", data: P.cum_abnormal_return_bps, yAxisID: "y2",
-        borderColor: "#F2C14E", backgroundColor: "#F2C14E", pointRadius: 0, borderWidth: 2, order: 1 },
+        borderColor: "#FFE14D", backgroundColor: "#FFE14D", pointRadius: 0, borderWidth: 2, order: 1 },
     ] },
     options: baseOpts({
       interaction: { mode: "index", intersect: false },
@@ -892,7 +930,7 @@ $("esForm").addEventListener("submit", async (ev) => {
   } finally { $("esRun").disabled = false; }
 });
 
-const ES_COLORS = { ...TYPE_COLORS, all: "#E6EBF2" };
+const ES_COLORS = { ...TYPE_COLORS, all: "#F2F2F2" };
 function renderEventStudy() {
   const S = esData;
   $("esOut").hidden = false;
@@ -980,15 +1018,15 @@ function renderEvent(d) {
   const horizon = Math.max(T.days[T.days.length - 1], ...["VWAP", "POV"].map((k) => A[k].trajectory.days.slice(-1)[0]));
   const xmax = Math.max(0.5, Math.ceil(Math.max(horizon, ev.already_out ? 0 : evDay + 0.1) * 2) / 2);
   const ds = [
-    { label: "AC event-aware", data: pts(T.days, T.remaining_pct), borderColor: "#F2C14E", borderWidth: 2.5, pointRadius: 0 },
-    { label: "AC standard", data: pts(T.days, ev.ac_plain_remaining_pct), borderColor: "#F2C14E", borderDash: [5, 4], borderWidth: 1.5, pointRadius: 0 },
+    { label: "AC event-aware", data: pts(T.days, T.remaining_pct), borderColor: "#FFE14D", borderWidth: 2.5, pointRadius: 0 },
+    { label: "AC standard", data: pts(T.days, ev.ac_plain_remaining_pct), borderColor: "#FFE14D", borderDash: [5, 4], borderWidth: 1.5, pointRadius: 0 },
     { label: "VWAP", data: pts(A.VWAP.trajectory.days, A.VWAP.trajectory.remaining_pct), borderColor: COLORS.VWAP, borderWidth: 1.5, pointRadius: 0 },
     { label: "POV", data: pts(A.POV.trajectory.days, A.POV.trajectory.remaining_pct), borderColor: COLORS.POV, borderWidth: 1.5, pointRadius: 0 },
     { label: "Volume × normal", yAxisID: "y2", stepped: "before", fill: "origin", pointRadius: 0, borderWidth: 1,
       data: [{ x: 0, y: mult[0] }, ...mult.map((m, i) => ({ x: (i + 1) / 13, y: m }))].filter((p) => p.x <= xmax + 1e-9),
       backgroundColor: "rgba(199,146,234,.18)", borderColor: "rgba(199,146,234,.6)" },
   ];
-  if (!ev.already_out) ds.push({ label: "News", data: [{ x: evDay, y: 0 }, { x: evDay, y: 100 }], borderColor: "#FF6E6E", borderWidth: 2, pointRadius: 0, borderDash: [2, 2] });
+  if (!ev.already_out) ds.push({ label: "News", data: [{ x: evDay, y: 0 }, { x: evDay, y: 100 }], borderColor: "#FF4B4B", borderWidth: 2, pointRadius: 0, borderDash: [2, 2] });
   mk("evTrajChart", {
     type: "line",
     data: { datasets: ds },
@@ -1071,13 +1109,13 @@ function renderPortfolio() {
   $("portWarn").innerHTML = warn.join("<br>");
 
   const days = ps.remaining_pct.map((_, i) => i);
-  const ds = [{ label: `Capped at ${fmt(P.pov * 100, 0)}% POV`, data: days.map((d) => ({ x: d, y: ps.remaining_pct[d] })), borderColor: "#B392F0", borderWidth: 2, pointRadius: 2, stepped: false }];
-  if (ac) ds.push({ label: `Portfolio AC (${P.urgency})`, data: ac.remaining_pct.map((y, d) => ({ x: d, y })), borderColor: "#F2C14E", borderWidth: 2, pointRadius: 2 });
+  const ds = [{ label: `Capped at ${fmt(P.pov * 100, 0)}% POV`, data: days.map((d) => ({ x: d, y: ps.remaining_pct[d] })), borderColor: "#C792EA", borderWidth: 2, pointRadius: 2, stepped: false }];
+  if (ac) ds.push({ label: `Portfolio AC (${P.urgency})`, data: ac.remaining_pct.map((y, d) => ({ x: d, y })), borderColor: "#FFE14D", borderWidth: 2, pointRadius: 2 });
   mk("portTimeline", { type: "line", data: { datasets: ds }, options: baseOpts({ parsing: false,
     scales: { x: { type: "linear", min: 0, title: { display: true, text: "trading days", color: INK.tick }, ticks: { color: INK.tick }, grid: { color: INK.grid } },
       y: { min: 0, max: 100, title: { display: true, text: "% of gross value held", color: INK.tick }, ticks: { color: INK.tick }, grid: { color: INK.grid } } } }) });
   mk("portBuckets", { type: "bar", data: { labels: P.buckets.map((b) => b.label),
-      datasets: [{ label: "% of gross value", data: P.buckets.map((b) => b.pct), backgroundColor: ["#3CC8B4", "#7FE0D2", "#F2C14E", "#FF9152", "#FF6E6E", "#B03A3A"] }] },
+      datasets: [{ label: "% of gross value", data: P.buckets.map((b) => b.pct), backgroundColor: ["#FFA028", "#7FE0D2", "#FFE14D", "#FF7A45", "#FF4B4B", "#B03A3A"] }] },
     options: baseOpts({ plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => `${fmt(c.parsed.y, 1)}% · ${money(P.buckets[c.dataIndex].value)} · ${P.buckets[c.dataIndex].names} names` } } },
       scales: { x: { ticks: { color: INK.tick }, grid: { display: false } }, y: { min: 0, ticks: { color: INK.tick, callback: (v) => v + "%" }, grid: { color: INK.grid } } } }) });
 
