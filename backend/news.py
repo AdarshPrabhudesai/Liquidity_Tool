@@ -321,6 +321,14 @@ def surprise(ticker: str, days: int | None = None) -> dict:
         sources["sec"] = {"ok": False, "error": str(e)}
     events = cluster(items, sessions)
     event_days = {e["session"] for e in events}
+    # Baseline = news-free sessions. Heavily covered names (AAPL, NVDA...) have a Benzinga story
+    # almost every day, which would leave no baseline at all; then fall back to every other
+    # session and let the median-based measures absorb the contamination.
+    MIN_QUIET = 15
+    quiet = D - len(event_days)
+    excluded = event_days if quiet >= MIN_QUIET else set()
+    baseline_note = ("news-free sessions" if excluded else
+                     f"all sessions (only {quiet} of {D} sessions had no news)")
 
     # ---- surprise per event / window ---------------------------------------------------
     def stats(d, m0, L, next_day=False):
@@ -335,7 +343,7 @@ def surprise(ticker: str, days: int | None = None) -> dict:
             _, rm = _window(VM, CM, prevCM, j, m0, L)
             return math.log(max(v, 1) / adv[j]) if adv[j] > 0 else np.nan, r - beta * rm
         x_d, a_d = one(d)
-        base = [one(j) for j in range(D) if j != d and j not in event_days and (j + 1 not in event_days or not next_day)]
+        base = [one(j) for j in range(D) if j != d and j not in excluded and (j + 1 not in excluded or not next_day)]
         base = [b for b in base if np.isfinite(b[0]) and np.isfinite(b[1])]
         if len(base) < 5 or not np.isfinite(x_d):
             return None
@@ -357,7 +365,7 @@ def surprise(ticker: str, days: int | None = None) -> dict:
         zs = [abs(x[k]) for x in w.values() if x for k in ("volume_z", "return_z") if x.get(k) is not None]
         # 5-minute path: volume vs normal for that time of day, cumulative abnormal return
         lo = max(0, m0 - 30)
-        norm = np.array([np.median([V[j, t:t + 5].sum() / adv[j] for j in range(D) if j not in event_days and adv[j] > 0])
+        norm = np.array([np.median([V[j, t:t + 5].sum() / adv[j] for j in range(D) if j != d and j not in excluded and adv[j] > 0])
                          for t in range(lo, 390, 5)])
         act = np.array([V[d, t:t + 5].sum() / adv[d] for t in range(lo, 390, 5)]) if adv[d] > 0 else norm * np.nan
         p0 = C[d, m0 - 1] if m0 > 0 else prevC[d]
@@ -388,7 +396,7 @@ def surprise(ticker: str, days: int | None = None) -> dict:
                       "events": [k for k, e in enumerate(out_events) if e["date"] == str(s)]})
 
     out = {"ticker": ticker, "market": MARKET, "beta": beta, "first": str(sessions[0]), "last": str(sessions[-1]),
-           "sessions": D, "events": out_events, "daily": daily, "sources": sources,
+           "sessions": D, "baseline": baseline_note, "events": out_events, "daily": daily, "sources": sources,
            "note": "Volume excludes the closing auction prints after 16:00. Headlines (c) Benzinga via Alpaca - local use only."}
     _CACHE[ticker] = (time.time(), out)
     return out

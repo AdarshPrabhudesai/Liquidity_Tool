@@ -70,12 +70,24 @@ def alpaca_configured() -> bool:
     return bool(os.getenv("ALPACA_API_KEY_ID") and os.getenv("ALPACA_API_SECRET_KEY"))
 
 
+def _clean_key(name: str) -> str:
+    # tolerate keys pasted with spaces, newlines or surrounding quotes (common when copying from .env)
+    return os.getenv(name, "").strip().strip('"').strip("'").strip()
+
+
 def _alpaca_headers() -> dict:
     return {
-        "APCA-API-KEY-ID": os.environ["ALPACA_API_KEY_ID"],
-        "APCA-API-SECRET-KEY": os.environ["ALPACA_API_SECRET_KEY"],
+        "APCA-API-KEY-ID": _clean_key("ALPACA_API_KEY_ID"),
+        "APCA-API-SECRET-KEY": _clean_key("ALPACA_API_SECRET_KEY"),
         "Accept": "application/json",
     }
+
+
+def _http_error(what: str, r) -> str:
+    if r.status_code in (401, 403) and "<html" in r.text[:200].lower():
+        return (f"{what} HTTP {r.status_code}: the API keys were rejected - check "
+                "ALPACA_API_KEY_ID / ALPACA_API_SECRET_KEY (no quotes or spaces, key and secret from the same pair)")
+    return f"{what} HTTP {r.status_code}: {r.text[:200]}"
 
 
 _FEED_FALLBACK: str | None = None   # set to "iex" if the account is refused SIP data
@@ -106,7 +118,7 @@ def _alpaca_get(path: str, params: dict, key: str, symbol: str, max_pages: int =
             _FEED_FALLBACK = "iex"
             continue
         if r.status_code != 200:
-            raise RuntimeError(f"Alpaca {path} HTTP {r.status_code}: {r.text[:200]}")
+            raise RuntimeError(_http_error(f"Alpaca {path}", r))
         js = r.json()
         block = js.get(key) or {}
         recs = block.get(symbol, []) if isinstance(block, dict) else block
@@ -216,7 +228,7 @@ def _sample_quotes(symbol: str, start_utc: datetime, n: int = 100) -> list:
             break
         time.sleep(3 * (attempt + 1))
     if r.status_code != 200:
-        raise RuntimeError(f"Alpaca quotes HTTP {r.status_code}: {r.text[:200]}")
+        raise RuntimeError(_http_error("Alpaca quotes", r))
     block = r.json().get("quotes") or {}
     return block.get(symbol, []) if isinstance(block, dict) else block
 

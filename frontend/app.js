@@ -372,7 +372,9 @@ function renderSources(d) {
     finra_ats: "Dark-pool volume (FINRA)", finra_daily: "Daily off-exchange (FINRA)",
     finra_venues: "Venues (FINRA)", wrds: "WRDS TAQ", alpaca: "Alpaca", error: "Data error" };
   for (const [k, v] of Object.entries(S)) {
-    let detail = v.ok ? (v.source || "ok") : `<span class="err">${v.error}</span>`;
+    const esc = (t) => String(t ?? "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    let detail = v.ok ? (v.source || "ok") : `<span class="err">${esc(v.error)}</span>`;
     if (v.ok && v.sessions) detail += ` · ${v.sessions} sessions (${v.first} → ${v.last})`;
     if (v.ok && v.samples) detail += ` · ${v.samples} samples`;
     if (v.ok && v.latest_week) detail += ` · ${v.weeks} weeks, latest ${v.latest_week}`;

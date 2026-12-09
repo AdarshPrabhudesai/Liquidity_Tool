@@ -1,5 +1,6 @@
 """News-surprise pipeline with mocked Alpaca (bars + news) and SEC EDGAR, and a planted shock."""
 import json
+import sys
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -148,3 +149,18 @@ def test_api_endpoint():
     from backend.main import app
     r = TestClient(app).get(f"/api/news/{SYM}")
     assert r.status_code == 200 and len(r.json()["events"]) == 3
+
+
+def test_news_every_day_still_has_a_baseline(monkeypatch):
+    """Heavily covered names have news on almost every session; the surprise must still be measured."""
+    daily_news = [{"created_at": _iso(d, 14, 0), "headline": f"Company announces product update {i}", "symbols": [SYM]}
+                  for i, d in enumerate(SESS) if d != SHOCK_DAY]
+    monkeypatch.setattr(sys.modules[__name__], "NEWS", NEWS + daily_news)
+    out = news.surprise(SYM)
+    assert out["baseline"].startswith("all sessions")
+    shock = {e["date"]: e for e in out["events"]}[str(SHOCK_DAY)]
+    w60 = shock["windows"]["60m"]
+    assert w60 is not None and w60["volume_multiple"] == pytest.approx(6, rel=0.35)
+    assert w60["abnormal_return_bps"] == pytest.approx(200, abs=60)
+    other = {e["date"]: e for e in out["events"]}[str(SESS[10])]
+    assert all(other["windows"][k] is not None for k in ("30m", "60m", "close"))
